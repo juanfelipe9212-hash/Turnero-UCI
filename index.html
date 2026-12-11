@@ -43,6 +43,8 @@ label{display:block;font-size:13px;color:var(--m);margin:10px 0 4px}
 .late{color:#a4161a;font-weight:600}
 pre{white-space:pre-wrap;word-wrap:break-word;font:14px/1.5 system-ui,sans-serif;margin:0}
 .note{font-size:13px;color:var(--m)}
+.prog{height:10px;background:var(--l);border-radius:6px;overflow:hidden;margin:6px 0 2px}.prog div{height:100%;background:#3b8f55;transition:width .3s}
+.ok{color:#2f7a47;font-weight:700}.pt h2{display:flex;justify-content:space-between;gap:8px}.pt p{margin:6px 0}
 </style>
 </head>
 <body>
@@ -250,7 +252,7 @@ function render(){
   if(!S)return pinScreen();
   if(!S.beds.length)return setup();
   if(view==="bed"&&S.beds[cur])return bedScreen(S.beds[cur]);
-  if(view==="entrega"){$("#title").textContent="Entrega de turno";return output(entrega(),"Entrega_UCI")}
+  if(view==="entrega"){$("#title").textContent="Entrega de turno";return entregaView()}
   home();
 }
 function pinScreen(){
@@ -277,12 +279,24 @@ function setup(){
     S={shift:o.shift,date:today(),beds:Array.from({length:n},(_,i)=>newBed(a+i))};save();render()},"pri");
 }
 const late=b=>b.pend.filter(x=>!x.ok&&x.at&&x.at<=Date.now()).length;
+const listo=b=>!!(b.f.estado&&b.f.prioridad&&(b.nov.length||b.f.s||b.f.a));
+let qIdx=0;
 function home(){
-  const c=card("Sala · "+S.shift+" · "+S.date),g=el('<div class="beds"></div>');c.append(g);
+  const c=card("Sala · "+S.shift+" · "+S.date),g=el('<div class="beds"></div>'),ready=S.beds.filter(listo).length;
+  c.append(el('<div><b>Entrega lista: '+ready+" / "+S.beds.length+' camas</b><div class="prog"><div style="width:'+Math.round(100*ready/S.beds.length)+'%"></div></div><span class="note">Una cama cuenta como lista con estado, prioridad y al menos una novedad o nota S/A.</span></div>'));c.append(g);
   S.beds.forEach((b,i)=>{
     const open=b.pend.filter(x=>!x.ok).length;
-    const x=el('<button class="bed '+esc(b.f.prioridad||"")+'"><svg viewBox="0 0 56 36" aria-hidden="true"><path d="M4 4v30M4 24h48v10M52 24v-6a6 6 0 0 0-6-6H22v12"/><circle cx="13" cy="17" r="5"/></svg><b>'+esc(label(b))+"</b><small>"+esc(b.f.prioridad||"Sin marcar")+"</small><small class=\""+(late(b)?"late":"")+'">'+b.nov.length+" nov · "+open+" pend"+(late(b)?" ⏰":"")+"</small></button>");
+    const x=el('<button class="bed '+esc(b.f.prioridad||"")+'"><svg viewBox="0 0 56 36" aria-hidden="true"><path d="M4 4v30M4 24h48v10M52 24v-6a6 6 0 0 0-6-6H22v12"/><circle cx="13" cy="17" r="5"/></svg><b>'+esc(label(b))+(listo(b)?' <span class="ok">✓</span>':"")+"</b><small>"+esc(b.f.prioridad||"Sin marcar")+"</small><small class=\""+(late(b)?"late":"")+'">'+b.nov.length+" nov · "+open+" pend"+(late(b)?" ⏰":"")+"</small></button>");
     x.onclick=()=>{cur=i;tab="notas";go("bed")};g.append(x)});
+  const qc=card("Nota rápida (de pie, en la cama)"),qo={};
+  if(qIdx>=S.beds.length)qIdx=0;
+  const sel=el("<select aria-label='Cama'></select>");S.beds.forEach((b,i)=>sel.append(new Option(label(b),i)));sel.value=qIdx;sel.onchange=()=>qIdx=+sel.value;
+  qc.append(sel);
+  field(qc,"Qué pasó o qué ordenaron",qo,"txt","area");
+  const qp=el("<p></p>");qc.append(qp);
+  btn(qp,"Guardar con la hora",()=>{
+    const t=redactar("Observación",qo);if(!t)return;
+    S.beds[qIdx].nov.push({h:hhmm(),at:Date.now(),t});save();render()},"pri");
   const r=el('<div class="row"></div>');app.append(r);
   btn(r,"Entrega de turno",()=>go("entrega"),"pri");
   btn(r,"Agregar cama",()=>{const n=prompt("Número de la nueva cama");if(n&&n.trim()){S.beds.push(newBed(n.trim()));save();render()}});
@@ -346,6 +360,30 @@ function notas(b){
   b.pend.forEach(x=>{
     const row=el('<div class="nov"><label><input type="checkbox" style="width:auto" '+(x.ok?"checked":"")+'> <span class="'+(!x.ok&&x.at&&x.at<=Date.now()?"late":"")+'">'+esc((x.h?x.h+" · ":"")+x.t)+"</span></label></div>");
     row.querySelector("input").onchange=e=>{x.ok=e.target.checked;save();render()};pc.append(row)});
+}
+function geminiPrompt(t){
+  return"Actúa como enfermero(a) especialista en cuidado crítico. Con mis notas del turno, redacta la entrega de turno en formato SOAP, en español, un bloque por cama, con lenguaje clínico claro y conciso. No inventes datos: si algo falta escribe 'sin dato'. Al final lista los pendientes críticos por cama.\n\nNOTAS:\n"+t;
+}
+function entregaView(){
+  const all=entrega(),c=card("Entrega de turno · "+S.shift+" · "+S.date),r=el('<div class="row"></div>'),r2=el('<div class="row"></div>');c.append(r,r2);
+  btn(r,"Copiar todo",()=>copy(all),"pri");
+  btn(r,"Copiar para pulir con Gemini",()=>{if(confirm("Esto saldrá de la app hacia Gemini. Verifica que las notas no tengan nombres ni documentos. ¿Copiar?"))copy(geminiPrompt(all))});
+  btn(r2,"Descargar para Docs",()=>download(all,"Entrega_UCI"));
+  btn(r2,"Compartir .txt",()=>share(all,"Entrega_UCI"));
+  S.beds.forEach(b=>{
+    const f=b.f,pend=b.pend.filter(x=>!x.ok);
+    const head=[f.sexo,f.edad&&f.edad+" años",f.estado,f.prioridad].filter(Boolean).join(" · ");
+    const x=el('<section class="card pt"><h2><span>'+esc(label(b))+(listo(b)?' <span class="ok">✓</span>':"")+"</span></h2></section>");
+    x.append(el("<p><b>"+esc(head||"Sin datos básicos")+"</b></p>"));
+    if(f.dx)x.append(el("<p><b>Diagnóstico:</b> "+esc(f.dx)+"</p>"));
+    const ev=b.nov.map(n=>esc(n.h)+" "+esc(n.t)).join("<br>");
+    x.append(el("<p><b>Evolución:</b><br>"+(ev||"Sin novedades registradas.")+"</p>"));
+    x.append(el("<p><b>Pendientes:</b> "+(pend.length?esc(pend.map(y=>(y.h?y.h+" ":"")+y.t).join("; ")):"Ninguno.")+"</p>"));
+    const q=el('<div class="row"></div>');x.append(q);
+    btn(q,"Copiar paciente",()=>copy(soap(b)));
+    btn(q,"Abrir cama",()=>{cur=S.beds.indexOf(b);tab="notas";view="bed";render();scrollTo(0,0)});
+    app.append(x);
+  });
 }
 function output(text,name){
   const c=card("Revisa antes de copiar o exportar"),r=el('<div class="row"></div>');c.append(r);
