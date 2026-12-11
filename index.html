@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f4c5c">
+<title>Turno UCI</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--p:#0f4c5c;--bg:#f2f5f6;--c:#fff;--t:#16262b;--m:#5d7178;--l:#d5dfe2}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--t)}
+header{position:sticky;top:0;z-index:2;background:var(--p);color:#fff;padding:10px 14px;display:flex;gap:8px;align-items:center}
+header h1{font-size:18px;margin:0;flex:1}
+main{padding:12px;max-width:720px;margin:auto;padding-bottom:40px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--l);background:var(--c);border-radius:10px;padding:9px 12px;min-height:42px}
+button.pri{background:var(--p);border-color:var(--p);color:#fff;font-weight:600}
+button.danger{color:#a4161a;border-color:#e5a3a5}
+header button{background:transparent;color:#fff;border-color:#ffffff66}
+input,select,textarea{width:100%;border:1px solid var(--l);border-radius:10px;padding:9px;background:#fff}
+textarea{min-height:76px;resize:vertical}
+label{display:block;font-size:13px;color:var(--m);margin:10px 0 4px}
+.card{background:var(--c);border:1px solid var(--l);border-radius:14px;padding:12px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 4px;color:var(--p)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{padding:7px 11px;min-height:38px;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--p);color:#fff;border-color:var(--p)}
+.beds{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px}
+.bed{display:flex;flex-direction:column;align-items:center;padding:10px 4px;border-width:2px;border-radius:14px}
+.bed svg{width:56px;height:36px;fill:none;stroke:currentColor;stroke-width:2.5}
+.bed b{font-size:15px}.bed small{font-size:12px;color:var(--m)}
+.Estable{background:#e4f5e8;border-color:#3b8f55}
+.Vigilar{background:#fff4d6;border-color:#c38f00}
+.Crítico{background:#fde5e5;border-color:#c1292e}
+.tabs{display:flex;gap:4px;overflow-x:auto;margin-bottom:12px}
+.tabs button{flex:1;white-space:nowrap}
+.tabs button.on{background:var(--p);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:90px}
+.nov{border-top:1px solid var(--l);padding:8px 0}
+.nov button{font-size:13px;min-height:32px;padding:3px 10px}
+.late{color:#a4161a;font-weight:600}
+pre{white-space:pre-wrap;word-wrap:break-word;font:14px/1.5 system-ui,sans-serif;margin:0}
+.note{font-size:13px;color:var(--m)}
+</style>
+</head>
+<body>
+<header><button id="back" hidden>‹ Camas</button><h1 id="title">Turno UCI</h1><button id="lock" hidden>Bloquear</button></header>
+<main id="app"></main>
+<script>
+"use strict";
+const KEY="turnoUCI.v1",$=s=>document.querySelector(s),app=$("#app");
+let S=null,aes=null,salt=null,view="home",cur=0,tab="datos",queue=Promise.resolve(),hiddenAt=0;
+
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const hhmm=(d=new Date())=>pad(d.getHours())+":"+pad(d.getMinutes());
+const today=(d=new Date())=>pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
+const b64=u=>{let s="";u.forEach(x=>s+=String.fromCharCode(x));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+
+/* ---------- Cifrado local ---------- */
+async function derive(pin){
+  const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+function save(){
+  if(!S||!aes)return queue;
+  const snap=JSON.stringify(S),key=aes,s=salt;
+  queue=queue.then(async()=>{
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const d=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(snap));
+    localStorage.setItem(KEY,JSON.stringify({s:b64(s),i:b64(iv),d:b64(new Uint8Array(d))}));
+  }).catch(()=>alert("No se pudo guardar. Copia tus notas antes de cerrar."));
+  return queue;
+}
+async function unlock(pin){
+  const raw=localStorage.getItem(KEY);
+  if(!raw){salt=crypto.getRandomValues(new Uint8Array(16));aes=await derive(pin);S={beds:[],shift:"",date:""};await save();return}
+  const o=JSON.parse(raw);salt=unb64(o.s);const k=await derive(pin);
+  const d=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(o.i)},k,unb64(o.d));
+  aes=k;S=JSON.parse(new TextDecoder().decode(d));
+}
+async function lock(){await queue;S=null;aes=null;view="home";render()}
+function wipe(){
+  if(!confirm("Se borrarán TODAS las camas y notas de este celular. ¿Continuar?"))return;
+  queue=queue.then(()=>{localStorage.removeItem(KEY);S=null;aes=null;view="home";render()});
+}
+
+/* ---------- Opciones ---------- */
+const DATOS=[
+ ["sexo","Sexo",["Masculino","Femenino"],1],
+ ["estado","Estado respecto al turno anterior",["Mejor condición","Igual condición","Peor condición"],1],
+ ["prioridad","Prioridad (color de la cama)",["Estable","Vigilar","Crítico"],1],
+ ["alergias","Alergias",["Niega alergias","Sin información","Penicilina","AINES","Látex","Medio de contraste","Otra"],0],
+ ["aisla","Aislamiento",["Ninguno","Contacto","Gotas","Aerosoles","Protector"],0]];
+const OBJ=[
+ ["neuro","Neurológico",["Alerta","Somnoliento","Estuporoso","Bajo sedación","Relajación neuromuscular","Agitado","Desorientado"],0],
+ ["pupilas","Pupilas",["Isocóricas reactivas","Anisocóricas","Mióticas","Midriáticas","No reactivas"],0],
+ ["vent","Soporte ventilatorio",["Aire ambiente","Cánula nasal","Máscara","Alto flujo","VM no invasiva","VM invasiva por TOT","VM por traqueostomía"],1],
+ ["hemo","Hemodinámico",["Estable sin soporte","Con vasopresor","Con inotrópico","Inestable","Arritmia"],0],
+ ["infus","Infusiones activas",["Norepinefrina","Vasopresina","Dobutamina","Midazolam","Fentanilo","Propofol","Dexmedetomidina","Insulina","Heparina"],0],
+ ["disp","Accesos y dispositivos",["Vía periférica","Catéter central","Línea arterial","Catéter de diálisis","Sonda nasogástrica","Sonda orogástrica","Sonda vesical","Tubo de tórax","Drenajes"],0],
+ ["dieta","Nutrición",["Nada vía oral","Enteral","Parenteral","Vía oral"],0],
+ ["piel","Piel",["Íntegra","Lesión por presión","Herida quirúrgica","Edema","Equimosis"],0],
+ ["elim","Eliminación",["Diuresis presente","Oliguria","Anuria","Deposición presente","Sin deposición"],0],
+ ["seg","Seguridad",["Barandas arriba","Riesgo de caídas","Riesgo de úlceras","Sujeción según orden"],0]];
+const VITALS=[["pa","PA (mmHg)"],["pam","PAM"],["fc","FC (lpm)"],["fr","FR (rpm)"],["temp","Temp (°C)"],["spo2","SpO₂ (%)"],["fio2","FiO₂ (%)"],["gluc","Glucometría"]];
+const SCALES=[["go","Glasgow ocular",["1","2","3","4"]],["gv","Glasgow verbal",["T (intubado)","1","2","3","4","5"]],["gm","Glasgow motor",["1","2","3","4","5","6"]],
+ ["rass","RASS",["+4","+3","+2","+1","0","-1","-2","-3","-4","-5"]],["eva","Dolor EVA (0-10)",["0","1","2","3","4","5","6","7","8","9","10"]],["bps","Dolor BPS (3-12, en ventilados)",["3","4","5","6","7","8","9","10","11","12"]]];
+const PLAN=["Monitoría continua","Control de signos vitales","Control de líquidos","Cambios de posición","Cabecera 30-45°","Higiene oral","Cuidado de catéteres","Control de glucometría","Vigilar sedación","Pendiente laboratorios","Pendiente imágenes","Pendiente interconsulta","Informar a familia"];
+const TIPOS=["Orden médica","Observación","Procedimiento","Evento","Familia"];
+
+/* ---------- Redacción por plantillas (no inventa datos) ---------- */
+function accents(t){
+  [["infusion","infusión"],["sedacion","sedación"],["intubacion","intubación"],["aspiracion","aspiración"],["curacion","curación"],["tension","tensión"],["medico","médico"],["via","vía"]]
+    .forEach(([a,b])=>t=t.replace(new RegExp("(^|\\s)"+a+"(?=$|[\\s,.;:])","gi"),"$1"+b));
+  return t;
+}
+function tidy(t){
+  t=t.trim().replace(/\s+/g," ");if(!t)return"";
+  t=t.replace(/\b(dra?)\b\.?\s+([a-záéíóúñ]+)/gi,(m,d,n)=>(d.length===3?"Dra. ":"Dr. ")+n[0].toUpperCase()+n.slice(1));
+  t=accents(t);
+  t=t[0].toUpperCase()+t.slice(1);
+  return /[.!?]$/.test(t)?t:t+".";
+}
+function redactar(tipo,f){
+  if(tipo==="Orden médica"&&(f.med||f.que)){
+    const who=f.medico?tidy(f.medico).replace(/\.$/,""):"";
+    const title=who&&!/^Dra?\. /.test(who)?"Dr(a). "+who:who;
+    let s=(title?"Por orden "+(title.startsWith("Dra.")?"de la ":"del ")+title:"Por orden médica (médico por confirmar)")+" se indica "+accents((f.que||"").trim().replace(/\.$/,""));
+    s=s.trim()+([f.dosis&&", dosis "+f.dosis.trim(),f.via&&", vía "+f.via.trim(),f.vel&&", a "+f.vel.trim()].filter(Boolean).join(""))+".";
+    const miss=[!f.dosis&&"dosis",!f.via&&"vía",!f.vel&&"velocidad o frecuencia"].filter(Boolean);
+    if(miss.length)s+=" Por confirmar: "+miss.join(", ")+".";
+    const extra=tidy(f.txt||"");return extra?s+" "+extra:s;
+  }
+  const t=tidy(f.txt||"");if(!t)return"";
+  return({"Procedimiento":"Procedimiento: ","Evento":"Evento: ","Familia":"Familia: ","Orden médica":"Orden médica: "}[tipo]||"")+t;
+}
+
+/* ---------- Nota SOAP ---------- */
+const val=(b,k)=>[].concat(b.f[k]||[]).join(", ");
+const label=b=>"Cama "+b.n;
+function section(b,list){return list.map(([k,t])=>val(b,k)&&t+": "+val(b,k)+".").filter(Boolean)}
+function soap(b){
+  const f=b.f,L=[];
+  L.push("NOTA DE ENFERMERÍA UCI - "+label(b));
+  L.push("Fecha: "+S.date+" · Turno: "+S.shift);
+  L.push([val(b,"sexo")&&"Sexo: "+val(b,"sexo"),f.edad&&"Edad: "+f.edad+" años",val(b,"estado")&&"Estado: "+val(b,"estado"),val(b,"prioridad")&&"Prioridad: "+val(b,"prioridad")].filter(Boolean).join(" · "));
+  if(f.dx)L.push("Diagnóstico: "+f.dx);
+  L.push(...section(b,[["alergias","Alergias"],["aisla","Aislamiento"]]));
+  L.push("","S (Subjetivo)",f.s?tidy(f.s):"Sin registro.");
+  const o=section(b,OBJ.map(x=>[x[0],x[1]]));
+  const v=VITALS.map(([k,t])=>f[k]&&t.split(" (")[0]+" "+f[k]).filter(Boolean);
+  if(v.length)o.unshift("Signos vitales"+(f.vhora?" ("+f.vhora+")":"")+": "+v.join(", ")+".");
+  const g=[];
+  if(f.go&&f.gv&&f.gm){
+    const T=String(f.gv).startsWith("T");
+    g.push("Glasgow "+(T?(+f.go + +f.gm)+"T/10T":(+f.go + +f.gv + +f.gm)+"/15")+" (O"+f.go+" V"+(T?"T":f.gv)+" M"+f.gm+")");
+  }else if(f.go||f.gv||f.gm)g.push("Glasgow incompleto");
+  [["rass","RASS "],["eva","EVA "],["bps","BPS "]].forEach(([k,t])=>f[k]&&g.push(t+f[k]));
+  if(g.length)o.push("Escalas: "+g.join(", ")+".");
+  if(f.o)o.push(tidy(f.o));
+  L.push("","O (Objetivo)",...(o.length?o:["Sin registro."]));
+  L.push("","A (Análisis)",f.a?tidy(f.a):"Sin registro.");
+  const p=[];if(val(b,"plan"))p.push(val(b,"plan")+".");if(f.p)p.push(tidy(f.p));
+  L.push("","P (Plan)",...(p.length?p:["Sin registro."]));
+  if(b.nov.length)L.push("","NOVEDADES DEL TURNO",...b.nov.map(n=>n.h+" - "+n.t));
+  const pend=b.pend.filter(x=>!x.ok);
+  if(pend.length)L.push("","PENDIENTES",...pend.map(x=>"- "+(x.h?x.h+" ":"")+x.t));
+  return L.filter((x,i)=>x!==""||L[i-1]!=="").join("\n");
+}
+const entrega=()=>"ENTREGA DE TURNO UCI\nFecha: "+S.date+" · Turno: "+S.shift+"\n\n"+S.beds.map(soap).join("\n\n----------------------------------------\n\n");
+
+/* ---------- Exportación ---------- */
+const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+const crc=u=>{let c=~0;for(const x of u)c=CRC[(c^x)&255]^(c>>>8);return(~c)>>>0};
+function zip(files){
+  const enc=new TextEncoder(),out=[],cen=[];let off=0;
+  const head=(n,fields)=>{const u=new Uint8Array(n),d=new DataView(u.buffer);let p=0;for(const[s,v]of fields){s===2?d.setUint16(p,v,true):d.setUint32(p,v,true);p+=s}return u};
+  for(const[name,text]of files){
+    const nm=enc.encode(name),data=enc.encode(text),c=crc(data),len=data.length;
+    out.push(head(30,[[4,0x04034b50],[2,20],[2,0],[2,0],[2,0],[2,33],[4,c],[4,len],[4,len],[2,nm.length],[2,0]]),nm,data);
+    cen.push(head(46,[[4,0x02014b50],[2,20],[2,20],[2,0],[2,0],[2,0],[2,33],[4,c],[4,len],[4,len],[2,nm.length],[2,0],[2,0],[2,0],[2,0],[4,0],[4,off]]),nm);
+    off+=30+nm.length+len;
+  }
+  const size=cen.reduce((a,x)=>a+x.length,0);
+  return[...out,...cen,head(22,[[4,0x06054b50],[2,0],[2,0],[2,files.length],[2,files.length],[4,size],[4,off],[2,0]])];
+}
+function docx(text){
+  const x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const body=text.split("\n").map(l=>'<w:p><w:r><w:t xml:space="preserve">'+esc(l.replace(/[\x00-\x08\x0b-\x1f]/g,""))+"</w:t></w:r></w:p>").join("");
+  return new Blob(zip([
+    ["[Content_Types].xml",x+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ["_rels/.rels",x+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+    ["word/document.xml",x+'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+"</w:body></w:document>"]
+  ]),{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+}
+async function copy(t){
+  try{await navigator.clipboard.writeText(t);alert("Texto copiado")}catch{alert("No se pudo copiar. Mantén presionado el texto para seleccionarlo.")}
+}
+function download(t,name){
+  const a=document.createElement("a");a.href=URL.createObjectURL(docx(t));a.download=name+".docx";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+async function share(t,name){
+  const file=new File([t],name+".txt",{type:"text/plain"});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
+    else if(navigator.share)await navigator.share({text:t});
+    else await copy(t);
+  }catch(e){if(e.name!=="AbortError")await copy(t)}
+}
+
+/* ---------- Pantallas ---------- */
+function el(html){const d=document.createElement("div");d.innerHTML=html;return d.firstElementChild}
+function card(title){const c=el('<section class="card">'+(title?"<h2>"+esc(title)+"</h2>":"")+"</section>");app.append(c);return c}
+function chips(parent,title,opts,get,set,single){
+  parent.append(el("<label>"+esc(title)+"</label>"));
+  const w=el('<div class="chips"></div>');parent.append(w);
+  const paint=()=>[...w.children].forEach(x=>x.setAttribute("aria-pressed",[].concat(get()||[]).includes(x.textContent)));
+  opts.forEach(o=>{const x=el('<button type="button">'+esc(o)+"</button>");x.onclick=()=>{
+    let v=[].concat(get()||[]);
+    const excl=["Ninguno","Niega alergias","Sin información","Aire ambiente","Íntegra","Estable sin soporte"];
+    if(v.includes(o))v=v.filter(y=>y!==o);
+    else if(single||excl.includes(o))v=[o];
+    else v=[...v.filter(y=>!excl.includes(y)),o];
+    set(single?v[0]||"":v);paint();save()};w.append(x)});
+  paint();
+}
+function field(parent,title,obj,key,type){
+  parent.append(el("<label>"+esc(title)+"</label>"));
+  const i=el(type==="area"?"<textarea></textarea>":"<input>");
+  if(type&&type!=="area")i.type=type;
+  i.value=obj[key]||"";i.setAttribute("aria-label",title);i.autocomplete="off";
+  i.oninput=()=>{obj[key]=i.value;if(VITALS.some(v=>v[0]===key))obj.vhora=hhmm();save()};
+  parent.append(i);return i;
+}
+function btn(parent,text,fn,cls){const x=el('<button type="button" class="'+(cls||"")+'">'+esc(text)+"</button>");x.onclick=fn;parent.append(x);return x}
+function go(v){history.pushState({v},"");view=v;render();scrollTo(0,0)}
+onpopstate=()=>{view="home";render()};
+$("#back").onclick=()=>history.back();
+$("#lock").onclick=lock;
+
+function render(){
+  app.innerHTML="";
+  $("#back").hidden=!S||view==="home";$("#lock").hidden=!S;
+  $("#title").textContent="Turno UCI";
+  if(!S)return pinScreen();
+  if(!S.beds.length)return setup();
+  if(view==="bed"&&S.beds[cur])return bedScreen(S.beds[cur]);
+  if(view==="entrega"){$("#title").textContent="Entrega de turno";return output(entrega(),"Entrega_UCI")}
+  home();
+}
+function pinScreen(){
+  const first=!localStorage.getItem(KEY),c=card(first?"Crea tu PIN":"Escribe tu PIN");
+  const f=el('<form><label>PIN de 6 dígitos o más</label><input type="password" inputmode="numeric" aria-label="PIN" autocomplete="off">'+(first?'<label>Repite el PIN</label><input type="password" inputmode="numeric" aria-label="Repite el PIN" autocomplete="off">':"")+'<p><button class="pri">Entrar</button></p></form>');
+  f.onsubmit=async e=>{e.preventDefault();const[a,b]=f.querySelectorAll("input");
+    if(first&&(!/^\d{6,}$/.test(a.value)||a.value!==b.value))return alert("El PIN debe tener al menos 6 números y coincidir.");
+    try{await unlock(a.value);view="home";render()}catch{alert("PIN incorrecto")}};
+  c.append(f);
+  if(!first)btn(c,"Olvidé el PIN (borrar todo)",wipe,"danger");
+  c.append(el('<p class="note">Los datos se guardan cifrados solo en este celular. No escribas nombres ni documentos.</p>'));
+}
+function newBed(n){return{n:String(n),f:{},nov:[],pend:[]}}
+function setup(){
+  const c=card("Preparar el turno"),o={num:"8",first:"1",shift:""};
+  field(c,"Número de pacientes",o,"num","number");
+  field(c,"Número de la primera cama",o,"first","number");
+  chips(c,"Turno",["Mañana","Tarde","Noche"],()=>o.shift,v=>o.shift=v,true);
+  const p=el("<p></p>");c.append(p);
+  btn(p,"Crear camas",()=>{
+    const n=parseInt(o.num),a=parseInt(o.first)||1;
+    if(!(n>=1&&n<=40))return alert("Escribe un número entre 1 y 40.");
+    if(!o.shift)return alert("Elige el turno.");
+    S={shift:o.shift,date:today(),beds:Array.from({length:n},(_,i)=>newBed(a+i))};save();render()},"pri");
+}
+const late=b=>b.pend.filter(x=>!x.ok&&x.at&&x.at<=Date.now()).length;
+function home(){
+  const c=card("Sala · "+S.shift+" · "+S.date),g=el('<div class="beds"></div>');c.append(g);
+  S.beds.forEach((b,i)=>{
+    const open=b.pend.filter(x=>!x.ok).length;
+    const x=el('<button class="bed '+esc(b.f.prioridad||"")+'"><svg viewBox="0 0 56 36" aria-hidden="true"><path d="M4 4v30M4 24h48v10M52 24v-6a6 6 0 0 0-6-6H22v12"/><circle cx="13" cy="17" r="5"/></svg><b>'+esc(label(b))+"</b><small>"+esc(b.f.prioridad||"Sin marcar")+"</small><small class=\""+(late(b)?"late":"")+'">'+b.nov.length+" nov · "+open+" pend"+(late(b)?" ⏰":"")+"</small></button>");
+    x.onclick=()=>{cur=i;tab="notas";go("bed")};g.append(x)});
+  const r=el('<div class="row"></div>');app.append(r);
+  btn(r,"Entrega de turno",()=>go("entrega"),"pri");
+  btn(r,"Agregar cama",()=>{const n=prompt("Número de la nueva cama");if(n&&n.trim()){S.beds.push(newBed(n.trim()));save();render()}});
+  const p=el("<p></p>");app.append(p);
+  btn(p,"Terminar turno y borrar todo",wipe,"danger");
+}
+function bedScreen(b){
+  $("#title").textContent=label(b);
+  const t=el('<nav class="tabs"></nav>');app.append(t);
+  [["notas","Novedades"],["datos","Datos"],["obj","Objetivo"],["soap","S·A·P"],["nota","Nota"]].forEach(([k,n])=>btn(t,n,()=>{tab=k;render();scrollTo(0,0)},tab===k?"on":""));
+  const f=b.f;
+  const group=(c,[k,n,o,s])=>chips(c,n,o,()=>f[k],v=>f[k]=v,!!s);
+  if(tab==="datos"){
+    const c=card("Datos del paciente");
+    field(c,"Número de cama",b,"n");field(c,"Edad",f,"edad","number");field(c,"Diagnóstico",f,"dx");
+    DATOS.forEach(g=>group(c,g));
+    const p=el("<p></p>");c.append(p);
+    btn(p,"Vaciar cama (egreso o traslado)",()=>{if(confirm("¿Borrar todo lo de esta cama?")){S.beds[cur]=newBed(b.n);save();render()}},"danger");
+  }else if(tab==="obj"){
+    const v=card("Signos vitales"),r=el('<div class="row"></div>');v.append(r);
+    VITALS.forEach(([k,n])=>{const d=el("<div></div>");r.append(d);field(d,n,f,k)});
+    const s=card("Escalas");SCALES.forEach(g=>group(s,[...g,1]));
+    const c=card("Valoración");OBJ.forEach(g=>group(c,g));field(c,"Otros hallazgos",f,"o","area");
+  }else if(tab==="soap"){
+    const s=card("S · Subjetivo");field(s,"Lo que refiere el paciente",f,"s","area");
+    const a=card("A · Análisis");field(a,"Tu análisis de enfermería",f,"a","area");
+    const p=card("P · Plan");group(p,["plan","Cuidados y pendientes",PLAN,0]);field(p,"Otro plan",f,"p","area");
+  }else if(tab==="nota"){
+    output(soap(b),"Nota_cama_"+b.n.replace(/[^\w-]/g,""));
+  }else notas(b);
+}
+function notas(b){
+  const d=b.draft||(b.draft={tipo:"Observación"}),c=card("Apuntar novedad");
+  chips(c,"Tipo",TIPOS,()=>d.tipo,v=>{d.tipo=v||"Observación";setTimeout(render)},true);
+  if(d.tipo==="Orden médica"){
+    field(c,"Médico (ej: dr velazques)",d,"medico");field(c,"Qué ordena (ej: midazolam en infusion)",d,"que");
+    const r=el('<div class="row"></div>');c.append(r);
+    [["dosis","Dosis"],["via","Vía"],["vel","Velocidad / frecuencia"]].forEach(([k,n])=>{const x=el("<div></div>");r.append(x);field(x,n,d,k)});
+  }
+  field(c,d.tipo==="Orden médica"?"Comentario (opcional)":"Qué pasó (puedes dictar con el teclado)",d,"txt","area");
+  const p=el("<p></p>");c.append(p);
+  btn(p,"Redactar",()=>{
+    const t=redactar(d.tipo,d);if(!t)return alert("Escribe la novedad primero.");
+    b.nov.push({h:hhmm(),at:Date.now(),t});b.draft={tipo:d.tipo};save();render()},"pri");
+  const l=card("Novedades ("+b.nov.length+")");
+  b.nov.slice().reverse().forEach(n=>{
+    const x=el('<div class="nov"><b>'+esc(n.h)+"</b> "+esc(n.t)+'<div class="chips"></div></div>'),r=x.lastElementChild;
+    btn(r,"Editar",()=>{const t=prompt("Corrige la novedad",n.t);if(t&&t.trim()){n.t=t.trim();save();render()}});
+    btn(r,"Cambiar hora",()=>{const h=prompt("Hora (HH:MM, 24 h)",n.h);if(h===null)return;
+      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(h))return alert("Usa el formato HH:MM");n.h=h;save();render()});
+    btn(r,"Borrar",()=>{if(confirm("¿Borrar esta novedad?")){b.nov.splice(b.nov.indexOf(n),1);save();render()}});
+    l.append(x)});
+  const pc=card("Pendientes"),o={};
+  field(pc,"Qué falta",o,"t");field(pc,"Hora (opcional)",o,"h","time");
+  const q=el("<p></p>");pc.append(q);
+  btn(q,"Agregar pendiente",()=>{
+    if(!o.t||!o.t.trim())return;
+    let at=0;if(o.h){const[h,m]=o.h.split(":"),x=new Date();x.setHours(h,m,0,0);
+      if(x<Date.now()-6*36e5)x.setDate(x.getDate()+1);at=+x}
+    b.pend.push({t:o.t.trim(),h:o.h||"",at,ok:false});save();render()});
+  b.pend.forEach(x=>{
+    const row=el('<div class="nov"><label><input type="checkbox" style="width:auto" '+(x.ok?"checked":"")+'> <span class="'+(!x.ok&&x.at&&x.at<=Date.now()?"late":"")+'">'+esc((x.h?x.h+" · ":"")+x.t)+"</span></label></div>");
+    row.querySelector("input").onchange=e=>{x.ok=e.target.checked;save();render()};pc.append(row)});
+}
+function output(text,name){
+  const c=card("Revisa antes de copiar o exportar"),r=el('<div class="row"></div>');c.append(r);
+  btn(r,"Copiar texto",()=>copy(text),"pri");
+  btn(r,"Descargar para Docs",()=>download(text,name));
+  btn(r,"Compartir .txt",()=>share(text,name));
+  const pre=el("<pre></pre>");pre.textContent=text;card("").append(pre);
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)hiddenAt=Date.now();
+  else if(S&&hiddenAt&&Date.now()-hiddenAt>3*60000)lock();
+});
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+render();
+</script>
+</body>
+</html>
