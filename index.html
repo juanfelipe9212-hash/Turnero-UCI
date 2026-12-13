@@ -2,8 +2,11 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f4c5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pasaturno">
 <title>PASATURNOAPP</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -23,6 +26,8 @@
   --radius:14px;
 }
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{max-width:100%;overflow-x:hidden}
 body{
   margin:0;
   font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
@@ -35,7 +40,7 @@ header{
   z-index:20;
   background:linear-gradient(135deg,var(--p),var(--p2));
   color:#fff;
-  padding:10px 14px;
+  padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
   display:flex;
   gap:8px;
   align-items:center;
@@ -44,7 +49,7 @@ header{
 #logo{width:32px;height:32px;border-radius:8px;flex:none}
 .pin-logo{display:block;width:96px;height:96px;border-radius:22px;margin:0 auto 12px;box-shadow:0 4px 14px rgba(15,76,92,.25)}
 header h1{font-size:18px;margin:0;flex:1;letter-spacing:.2px}
-main{padding:12px;max-width:1040px;margin:auto;padding-bottom:64px}
+main{padding:12px;max-width:1040px;margin:auto;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .main-inner{max-width:740px}
 .home-layout{display:grid;grid-template-columns:1fr;gap:12px;align-items:start}
 @media (min-width:900px){
@@ -112,11 +117,12 @@ label{display:block;font-size:13px;font-weight:500;color:var(--m);margin:10px 0 
 .Estable{background:#e7f6ec;border-color:#3b8f55}
 .Vigilar{background:#fff5d6;border-color:#c38f00}
 .Crítico{background:#fde7e7;border-color:#c1292e}
-.tabs{display:flex;gap:5px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.tabs{display:flex;gap:5px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-bottom:12px;padding-bottom:2px}
+.tabs::-webkit-scrollbar{display:none}
 .tabs button{flex:1;white-space:nowrap;font-size:13.5px;padding:8px 9px}
 .tabs button.on{background:var(--p);color:#fff;border-color:var(--p);font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap}
-.row>*{{flex:1;min-width:110px}}
+.row>*{flex:1;min-width:110px}
 .nov{border-top:1px solid var(--l);padding:9px 0}
 .nov:first-of-type{border-top:none;padding-top:2px}
 .nov button{font-size:13px;min-height:32px;padding:3px 10px}
@@ -176,7 +182,8 @@ pre{
 .sv-grid{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}
 .sv-grid th,.sv-grid td{border:1px solid var(--l);padding:6px;text-align:left}
 .sv-grid th{background:#eef5f7;color:var(--p)}
-.sv-grid input{padding:6px 8px;font-size:13px}
+.sv-grid input{padding:6px 8px;font-size:16px}
+input,select,textarea{font-size:16px}
 .cie-results{max-height:220px;overflow-y:auto;border:1px solid var(--l);border-radius:10px;margin-top:6px;background:#fff}
 .cie-item{padding:8px 10px;border-bottom:1px solid var(--l);cursor:pointer;font-size:13px}
 .cie-item:last-child{border-bottom:none}
@@ -218,7 +225,7 @@ details.glosa li{margin-bottom:4px}
 .modal h2{font-size:17px;margin:0 0 8px;color:var(--p)}
 .modal p{margin:0 0 12px;font-size:14px}
 .modal-btns{display:flex;flex-direction:column;gap:8px}
-.modal.tut{max-height:88vh;overflow:auto}
+.modal.tut{max-height:85dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .tut-ico{font-size:34px;line-height:1}
 .tut-body{font-size:14.5px}
 .tut-body p{margin:0 0 8px}
@@ -230,7 +237,7 @@ details.glosa li{margin-bottom:4px}
 .modal-btns.row{flex-direction:row}
 .toast{
   position:fixed;
-  bottom:16px;
+  bottom:calc(16px + env(safe-area-inset-bottom));
   left:50%;
   transform:translateX(-50%);
   background:#15252b;
@@ -946,23 +953,88 @@ function formatInfusiones(b){
     });
 }
 
+const RECIBO_KEYS=["dx","dxCode","dxSec","edad","sexo","rass","vent","neuro","pupilas","hemo","disp","dieta","piel","seg","infusiones","svRecepcion","alergias","alergia_otra","aisla"];
+function snapRecibo(b){
+  const f={};
+  RECIBO_KEYS.forEach(k=>{if(b.f[k]!==undefined)f[k]=JSON.parse(JSON.stringify(b.f[k]))});
+  b.recibo={h:hhmm(),f};
+}
+const reciboView=b=>({...b,f:{...b.f,...b.recibo.f}});
+const CAMBIOS_LBL=[["vent","Soporte ventilatorio"],["neuro","Neurológico"],["pupilas","Pupilas"],["hemo","Hemodinámico"],["disp","Dispositivos"],["dieta","Nutrición"],["piel","Piel"],["seg","Seguridad"]];
+function cambiosTurno(b){
+  const out=[],r=b.recibo.f,c=b.f;
+  CAMBIOS_LBL.forEach(([k,n])=>{
+    const A=[].concat(r[k]||[]),B=[].concat(c[k]||[]);
+    const add=B.filter(x=>!A.includes(x)),del=A.filter(x=>!B.includes(x));
+    if(!add.length&&!del.length)return;
+    const multi=["neuro","hemo","disp","dieta","piel","seg","pupilas"].includes(k);
+    if(multi){
+      const p=[];
+      if(add.length)p.push("se agrega "+add.join(", "));
+      if(del.length)p.push("se retira "+del.join(", "));
+      out.push(`${n}: ${p.join("; ")}`);
+    }else{
+      out.push(`${n}: de ${A.join(", ")||"sin dato"} a ${B.join(", ")||"sin dato"}`);
+    }
+  });
+  const ia=Object.keys(r.infusiones||{}).filter(k=>r.infusiones[k]&&r.infusiones[k].active);
+  const ib=Object.keys(c.infusiones||{}).filter(k=>c.infusiones[k]&&c.infusiones[k].active);
+  const ad=ib.filter(x=>!ia.includes(x)),de=ia.filter(x=>!ib.includes(x));
+  if(ad.length||de.length)out.push("Infusiones: "+[ad.length&&"se inicia "+ad.join(", "),de.length&&"ya no activa(s) "+de.join(", ")].filter(Boolean).join("; "));
+  return out;
+}
 function clinicalNote(b){
   const f=b.f,L=[];
   const gu=calcGU(f);
   const bal=calcBalance(f);
   const infs=formatInfusiones(b);
-  const svRecep=formatVitalsLine(f.svRecepcion);
   const svEntrega=formatVitalsLine(f.svEntrega);
-  const dxFull=formatDxSummary(b);
+  const R=b.recibo?reciboView(b):null;   // estado al recibir el turno (foto fijada)
+  const RB=R||b;                          // sin foto: solo datos propios de recepción
 
   L.push(`${S.date||"sin dato"}-${S.startTime||"07:00"} · Turno ${shiftLabel()}`);
-  const dxPart=dxFull?`, con diagnóstico médico de ${dxFull}`:", con diagnóstico médico sin dato";
-  const rassPart=f.rass?` · RASS ${f.rass}`:"";
-  L.push(`Recibo de turno: Recibo ${leadSentence(b)}${dxPart}${rassPart}.`);
 
+  /* ---------- RECIBO ---------- */
+  L.push("",`RECIBO DE TURNO${b.recibo?` (${b.recibo.h})`:""}:`);
+  const dxFull=formatDxSummary(RB);
+  const dxPart=dxFull?`, con diagnóstico médico de ${dxFull}`:", con diagnóstico médico sin dato";
+  const rassPart=RB.f.rass?` · RASS ${RB.f.rass}`:"";
+  L.push(`Recibo ${leadSentence(RB)}${dxPart}${rassPart}.`);
+  if(R){
+    const ventParts=[val(R,"vent"),val(R,"neuro"),val(R,"pupilas")].filter(Boolean);
+    L.push(`• Soporte ventilatorio y neurológico: ${ventParts.length?ventParts.join(" · "):"sin dato"}.`);
+    const hemoR=[val(R,"hemo"),val(R,"disp"),...formatInfusiones(R)].filter(Boolean);
+    const algR=[R.f.alergias&&`Alergias: ${val(R,"alergias")}`,R.f.aisla&&`Aislamiento: ${val(R,"aisla")}`].filter(Boolean);
+    const allR=[...hemoR,...algR];
+    L.push(`• Soporte hemodinámico, accesos e infusiones: ${allR.length?allR.join(" · "):"sin dato"}.`);
+    L.push(`• Nutrición: ${val(R,"dieta")||"sin dato"}.`);
+    const segR=[val(R,"piel"),val(R,"seg")].filter(Boolean);
+    L.push(`• Seguridad y prevención: ${segR.length?segR.join(" · "):"sin dato"}.`);
+  }else{
+    L.push("• Estado de recibo no fijado (usa «Fijar estado de recibo» en la pestaña Objetivo); abajo se muestra solo el estado actual.");
+  }
+  L.push(`• Signos vitales de recepción${RB.f.svRecepcion?.hora?` (${RB.f.svRecepcion.hora})`:""}: ${formatVitalsLine(RB.f.svRecepcion)||"sin dato"}.`);
+
+  /* ---------- EVOLUCIÓN ---------- */
+  L.push("","Evolución cronológica:");
+  if(b.nov.length){
+    const st=String(S.startTime||"07:00").split(":").map(Number);
+    const rel=n=>{const m=String(n.h||"").match(/^(\d\d):(\d\d)$/);return m?((+m[1]*60+ +m[2])-(st[0]*60+(st[1]||0))+1440)%1440:0};
+    b.nov.map((n,i)=>[n,i]).sort((x,y)=>rel(x[0])-rel(y[0])||x[1]-y[1]).forEach(([n])=>L.push(`${n.h} - ${n.t}`));
+  }else{
+    L.push("Sin novedades cronológicas registradas.");
+  }
+
+  /* ---------- ENTREGA ---------- */
+  L.push("",`ENTREGA DE TURNO (${hhmm()}):`);
+  if(b.recibo){
+    const cb=cambiosTurno(b);
+    L.push(`• Cambios durante el turno: ${cb.length?cb.join(" | "):"sin cambios relevantes"}.`);
+  }
+  const dxNow=formatDxSummary(b);
+  L.push(`• Diagnóstico médico: ${dxNow||"sin dato"}${f.rass?` · RASS ${f.rass}`:""}.`);
   const ventParts=[val(b,"vent"),val(b,"neuro"),val(b,"pupilas")].filter(Boolean);
   L.push(`• Soporte ventilatorio y neurológico: ${ventParts.length?ventParts.join(" · "):"sin dato"}.`);
-
   const hemoParts=[val(b,"hemo"),val(b,"disp"),...infs].filter(Boolean);
   const alergAisla=[f.alergias&&`Alergias: ${val(b,"alergias")}`,f.aisla&&`Aislamiento: ${val(b,"aisla")}`].filter(Boolean);
   const allHemo=[...hemoParts,...alergAisla];
@@ -980,18 +1052,8 @@ function clinicalNote(b){
 
   const segParts=[val(b,"piel"),val(b,"seg")].filter(Boolean);
   L.push(`• Seguridad y prevención: ${segParts.length?segParts.join(" · "):"sin dato"}.`);
-
-  L.push(`• Signos vitales de recepción${f.svRecepcion?.hora?` (${f.svRecepcion.hora})`:""}: ${svRecep||"sin dato"}.`);
   if(f.o)L.push(`• Hallazgos adicionales: ${tidy(f.o)}`);
 
-  L.push("","Evolución cronológica:");
-  if(b.nov.length){
-    b.nov.forEach(n=>L.push(`${n.h} - ${n.t}`));
-  }else{
-    L.push("Sin novedades cronológicas registradas.");
-  }
-
-  L.push("","Cierre y entrega de turno:");
   if(bal){
     L.push(`• Balance de líquidos: Administrados: ${bal.adm} cc (Infusiones: ${bal.infCc} cc, Otros ingresos: ${bal.extraIng} cc) | Eliminados: ${bal.elim} cc (Diuresis: ${bal.diur} cc, Otras pérdidas: ${bal.otrasPerd} cc) | Balance: ${bal.texto}.`);
   }else{
@@ -2586,6 +2648,12 @@ function bedScreen(b){
     },"danger");
 
   }else if(tab==="obj"){
+    const rc=pushCard("Estado de recibo del turno");
+    rc.append(el('<p class="note" style="margin:0 0 8px">'+(b.recibo?"Estado de recibo fijado a las "+esc(b.recibo.h)+". La nota mostrará aparte lo recibido y lo entregado.":"Cuando termines de registrar cómo recibes al paciente (Datos y Objetivo), fija el estado de recibo. Lo que registres después se verá como estado de entrega.")+"</p>"));
+    btn(rc,b.recibo?"Actualizar estado de recibo":"Fijar estado de recibo",()=>{
+      if(b.recibo&&!confirm("¿Reemplazar el estado de recibo por el estado actual?"))return;
+      snapRecibo(b);save();toast("Estado de recibo fijado");render();
+    },b.recibo?"":"pri");
     const v=pushCard("Signos vitales");
     v.append(el("<label>Momento del registro</label>"));
     const momentSel=el("<select></select>");
@@ -2674,13 +2742,25 @@ function bedScreen(b){
 
   }else if(tab==="soap"){
     const bh=pushCard("Balance de líquidos automático");
-    const bal=calcBalance(f);
-    if(bal){
-      bh.append(el(`<div class="badge ${bal.bal<0?"warn":"ok"}">Balance neto: ${esc(bal.texto)} · Administrados: ${bal.adm} cc (Infusiones: ${bal.infCc} cc + Otros: ${bal.extraIng} cc) · Eliminados: ${bal.elim} cc (Diuresis: ${bal.diur} cc + Otras pérdidas: ${bal.otrasPerd} cc)</div>`));
-    }else{
-      bh.append(el('<p class="note">Se calcula automáticamente con las infusiones activas y la diuresis/pérdidas registradas en Objetivo o Procedimientos.</p>'));
-    }
-    field(bh,"Otros líquidos administrados adicionales (cc, opcional)",f,"liq_adm_extra","number",()=>save());
+    const balBox=el("<div></div>");bh.append(balBox);
+    const paintBal=()=>{
+      balBox.innerHTML="";
+      const bal=calcBalance(f);
+      if(bal){
+        balBox.append(el(`<div class="badge ${bal.bal<0?"warn":"ok"}">Balance neto: ${esc(bal.texto)} · Administrados: ${bal.adm} cc (Infusiones: ${bal.infCc} cc + Otros: ${bal.extraIng} cc) · Eliminados: ${bal.elim} cc (Diuresis: ${bal.diur} cc + Otras pérdidas: ${bal.otrasPerd} cc)</div>`));
+      }else{
+        balBox.append(el('<p class="note">Se calcula automáticamente con las infusiones activas y la diuresis/pérdidas registradas en Objetivo o Procedimientos.</p>'));
+      }
+    };
+    paintBal();
+    const liqIn=field(bh,"Otros líquidos administrados adicionales (cc, opcional)",f,"liq_adm_extra","text",(v,i)=>{
+      const n=String(v).replace(",",".").replace(/[^\d.]/g,"").replace(/^(\d*\.\d*).*$/,"$1");
+      if(n!==v)i.value=n;
+      f.liq_adm_extra=n;
+      paintBal();
+    });
+    liqIn.inputMode="decimal";
+    liqIn.placeholder="Ej: 500";
 
     const s=pushCard("S · Subjetivo");field(s,"Lo que refiere el paciente",f,"s","area",null,true);
     const a=pushCard("A · Análisis");field(a,"Análisis de enfermería",f,"a","area",null,true);

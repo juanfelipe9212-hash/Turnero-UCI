@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pasaturnoapp-v1';
+const CACHE_NAME = 'pasaturnoapp-v2';
 const ASSETS = [
   './',
   './index.html',
