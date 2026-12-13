@@ -1,1 +1,26 @@
-{"name":"Turno UCI","short_name":"Turno UCI","lang":"es","start_url":"./","scope":"./","display":"standalone","background_color":"#f2f5f6","theme_color":"#0f4c5c","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]}
+{
+  "name": "PASATURNOAPP — Entrega de Turno UCI",
+  "short_name": "Pasaturno",
+  "description": "Aplicación clínica para entrega de turno de enfermería en UCI Adultos con cálculo automático de PAM, gasto urinario, balance hídrico, infusiones y evolución SOAP.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#eef3f5",
+  "theme_color": "#0f4c5c",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
